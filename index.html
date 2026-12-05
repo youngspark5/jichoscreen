@@ -1,0 +1,109 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B1B24"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><title>JichoScreen</title>
+<style>
+:root{--bg:#0B1B24;--c:#12303D;--bd:#1F4757;--t:#2DD4BF;--tx:#E8F4F6;--m:#9CC3CF}
+*{box-sizing:border-box}body{margin:0;background:#06121a;color:var(--tx);font-family:system-ui,Segoe UI,Roboto,sans-serif}
+#app{max-width:430px;min-height:100vh;margin:0 auto;background:var(--bg);display:flex;flex-direction:column;gap:14px;padding:calc(20px + env(safe-area-inset-top)) 18px calc(14px + env(safe-area-inset-bottom))}
+h1{margin:0;font-size:22px}.m{color:var(--m);font-size:13px}.r{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.c{background:var(--c);border-radius:16px;padding:14px;border:1px solid var(--bd)}
+.b{min-height:48px;border-radius:14px;border:0;font:600 15px system-ui;padding:0 16px;cursor:pointer;background:var(--t);color:#04201C}
+.b.o{background:transparent;color:var(--tx);border:1px solid #3B6A7A}.b:disabled{opacity:.4}.b.s{min-height:44px}
+.pill{font:600 12px system-ui;padding:4px 10px;border-radius:99px;white-space:nowrap}.pg{background:#0F4A3F;color:#7CF2C8}.pa{background:#4D3A0B;color:#FFD27A}.pr{background:#5A1F27;color:#FFB4B4}
+.bar{height:8px;border-radius:9px;background:var(--bd);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--t)}
+.step{display:flex;gap:6px}.step span{flex:1;height:6px;border-radius:9px;background:var(--bd)}.step .on{background:var(--t)}
+.eye{border-radius:50%;background:radial-gradient(circle at 64% 46%,#FFE9A8 0,#FFE9A8 4%,transparent 5%),radial-gradient(circle at 40% 50%,#7a2a10,#c4571f 55%,#e0883a 80%);position:relative;overflow:hidden;align-self:center}
+.eye img{width:100%;height:100%;object-fit:cover;display:block}.eye .ov{position:absolute;border-radius:50%}
+.tab{margin-top:auto;display:flex;justify-content:space-around;background:var(--c);border-radius:18px;padding:8px}
+.tb{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:var(--m);min-width:56px;min-height:44px;background:0;border:0;cursor:pointer}.tb.on{color:var(--t);font-weight:700}
+.k{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:280px}.k button{min-height:56px;border-radius:16px;border:1px solid var(--bd);background:var(--c);color:var(--tx);font:600 22px system-ui}
+.seg{display:flex;background:var(--c);border-radius:12px;padding:4px}.seg button{flex:1;padding:10px 0;border-radius:9px;font:13px system-ui;color:var(--m);background:0;border:0}.seg .on{background:var(--t);color:#04201C;font-weight:700}
+input,select{width:100%;min-height:48px;border-radius:14px;border:1px solid var(--bd);background:var(--c);color:var(--tx);padding:0 14px;font:15px system-ui}
+.demo{background:#4D3A0B;color:#FFD27A;border-radius:12px;padding:8px 12px;font-size:12px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#E8F4F6;color:#0B1B24;padding:10px 16px;border-radius:12px;font-size:14px;display:none;max-width:360px}
+.paper{background:#F7FAFB;color:#10252E;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}.paper td{padding:4px 0;font-size:13px}
+@media print{body *{visibility:hidden}#rep,#rep *{visibility:visible}#rep{position:absolute;left:0;top:0;width:100%}}
+</style></head><body><div id="app"></div><div id="toast" role="status"></div>
+<input type="file" id="f1" accept="image/*" capture="environment" hidden><input type="file" id="f2" accept="image/*" hidden>
+<script>
+/* MODEL CONTRACT: replace JichoAI.run with the ONNX model. Input: HTMLCanvasElement of the cropped fundus.
+   Return {drOk,discOk,grade(0-4),vcdr,conf(0-1),hot:[[x%,y%]],disc:[x%,y%]} */
+const $=s=>document.querySelector(s),S=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},W=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const P=[{id:1,n:"Wanjiru K.",s:"F · 54 · T2DM 8 yrs · HbA1c on record",sy:1},{id:2,n:"Otieno M.",s:"M · 47 · T2DM 3 yrs · no HbA1c",sy:0},{id:3,n:"Halima A.",s:"F · 39 · T1DM 12 yrs · referral open",sy:1}];
+let st={pin:"",pat:S("jp",P),fu:S("jf",[{id:3,n:"Halima A.",note:"Referred to county eye clinic · ask to confirm visit",state:"Pending",tag:"Overdue"}]),scr:S("js",[]),sel:1,cur:{},tab:"Pending",ev:"heat",rev:null},route="login";
+const ic=d=>`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${d}"/></svg>`;
+const pill=(c,t)=>`<span class="pill ${c}">${t}</span>`;
+function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";setTimeout(()=>e.style.display="none",2600)}
+const JichoAI={async run(cv){const g=cv.getContext("2d").getImageData(0,0,cv.width,cv.height).data;let sum=0,h=0,n=cv.width*cv.height,L=new Float32Array(n);
+ for(let i=0;i<n;i++){L[i]=.3*g[i*4]+.6*g[i*4+1]+.1*g[i*4+2];sum+=L[i];h=(h*31+g[i*4]+g[i*4+1])%1000003}
+ const w=cv.width;let m=0,v=0,c=0;for(let y=1;y<cv.height-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,l=4*L[i]-L[i-1]-L[i+1]-L[i-w]-L[i+w];m+=l;v+=l*l;c++}
+ const bright=sum/n/255,focus=Math.min(1,(v/c-(m/c)**2)/250),drOk=focus>.12&&bright>.15&&bright<.85,discOk=drOk&&h%3!=0;
+ const grade=[0,0,1,2,2,3,4][h%7],vcdr=+(.35+(h%45)/100).toFixed(2),conf=+(.6+(h%35)/100).toFixed(2);
+ return{bright,focus,drOk,discOk,grade,vcdr,conf,hot:[[24,34],[34,62]],disc:[62,42],mock:true}}};
+function quickMetrics(img){const cv=document.createElement("canvas");cv.width=cv.height=128;cv.getContext("2d").drawImage(img,0,0,128,128);return cv}
+function tabs(a){const t=[["Home","home","M3 11l9-8 9 8v10H3z"],["Screen","capture","M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z"],["Patients","patients","M16 21v-2a4 4 0 00-8 0v2M12 11a4 4 0 100-8 4 4 0 000 8z"],["Reports","followup","M6 3h9l4 4v14H6zM14 3v5h5"],["More","settings","M5 12h.01M12 12h.01M19 12h.01"]];
+ return`<nav class="tab" aria-label="Main">${t.map(x=>`<button class="tb ${a==x[1]?"on":""}" data-go="${x[1]}">${ic(x[2])}<span>${x[0]}</span></button>`).join("")}</nav>`}
+const steps=n=>`<div class="step">${[1,2,3].map(i=>`<span class="${i<=n?"on":""}"></span>`).join("")}</div>`;
+function triage(r){if(!r.drOk)return["Image inadequate","pa","Retake the image. After two failed tries, refer for a manual eye exam. This is never reported as normal."];
+ if(r.conf<.7)return["Needs human review","pa","The model is unsure. Ask a clinician to review this image."];
+ if(r.grade>=3)return["Refer urgently","pr","Urgent ophthalmologist review, within the time in the local guideline."];
+ if(r.grade==2||(r.discOk&&r.vcdr>=.65))return["Refer","pa","Eye clinic review within the time set in the local guideline."];
+ return["Routine","pg","Rescreen at the interval in the local guideline. A negative result does not exclude disease."]}
+const GR=["None","Mild","Moderate","Severe","Proliferative"];
+const V={
+login:()=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px"><div style="width:72px;height:72px;border-radius:50%;background:radial-gradient(circle at 60% 45%,#2DD4BF 0 14%,#0F6B63 15% 45%,#12303D 46%);border:2px solid var(--t)"></div><h1 style="font-size:28px">JichoScreen</h1><div class="m">Enter your PIN to unlock (demo PIN 1234)</div><div style="display:flex;gap:14px">${[0,1,2,3].map(i=>`<i style="width:14px;height:14px;border-radius:50%;${i<st.pin.length?"background:var(--t)":"border:2px solid #3B6A7A"}"></i>`).join("")}</div><div class="k">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-act="pin" data-v="${n}">${n}</button>`).join("")}<button disabled aria-label="Biometric">BIO</button><button data-act="pin" data-v="0">0</button><button data-act="pin" data-v="x" aria-label="Delete">DEL</button></div>${pill("pg","Works offline · data stays on this device")}</div>`,
+home:()=>{const q=st.pat,tod=st.scr.length,rf=st.scr.filter(s=>/Refer/.test(s.t)).length,rt=st.scr.filter(s=>s.t=="Image inadequate").length;
+ return`<div class="r"><div><div class="m">Habari, Amina</div><h1>Today's clinic</h1></div>${pill("pa",navigator.onLine?"Online":"Offline")}</div>
+ <div class="c" style="background:linear-gradient(135deg,#0F6B63,#12303D)"><div class="m" style="color:#BDF3EA">Retinal screening</div><div style="font-size:26px;font-weight:700;margin:4px 0 12px">Start a new screening</div><button class="b" style="width:100%" data-go="capture">Scan or import fundus image</button></div>
+ <div class="r">${[["Screened",tod],["Referred",rf],["Retakes",rt]].map(x=>`<div class="c" style="flex:1"><div class="m">${x[0]}</div><b style="font-size:28px">${x[1]}</b></div>`).join("")}</div>
+ <div class="r"><b>Queue</b><span class="m">Sample patients</span></div>${q.map(p=>`<div class="c r" data-act="pick" data-v="${p.id}" style="cursor:pointer"><div><b>${p.n}</b><div class="m">${p.s}</div></div>${pill("pg","Ready")}</div>`).join("")}`+tabs("home")},
+patients:()=>`<div class="r"><h1>Patients</h1>${pill("pa","Demo · no hospital link")}</div><input id="q" placeholder="Search name or ID" aria-label="Search" value="${st.q||""}"><button class="b" data-act="fhir">Fetch from hospital system (FHIR)</button><div class="r"><b>Results</b><span class="m">Synthetic patients</span></div>${st.pat.filter(p=>p.n.toLowerCase().includes((st.q||"").toLowerCase())).map(p=>`<div class="c"><div class="r"><b>${p.n}</b>${pill(p.sy?"pg":"pa",p.sy?"Synced":"Local only")}</div><div class="m">${p.s}</div></div>`).join("")}<button class="b o" data-act="newp">Register new patient</button>`+tabs("patients"),
+capture:()=>{const m=st.cur.m;return steps(1)+`<div><div class="m">Step 1 of 3 · Capture or import</div><h1>Frame the retina</h1></div>
+ <select id="ps" aria-label="Patient">${st.pat.map(p=>`<option value="${p.id}" ${p.id==st.sel?"selected":""}>${p.n}</option>`).join("")}</select>
+ <div class="eye" style="width:280px;height:280px;border:3px dashed var(--t)">${st.cur.img?`<img src="${st.cur.img}" alt="Selected retinal image">`:""}</div>
+ <div class="c"><div class="r"><span class="m">Focus</span>${m?pill(m.focus>.12?"pg":"pa",m.focus>.12?"Good":"Soft"):pill("pa","No image")}</div><div class="bar"><i style="width:${m?Math.round(m.focus*100):0}%"></i></div><div class="r" style="margin-top:10px"><span class="m">Brightness</span>${m?pill(m.bright>.15&&m.bright<.85?"pg":"pa",m.bright<=.15?"Too dark":m.bright>=.85?"Too bright":"OK"):""}</div><div class="bar"><i style="width:${m?Math.round(m.bright*100):0}%"></i></div></div>
+ <button class="b" data-act="cam">Capture</button><div class="r"><button class="b o" style="flex:1" data-act="imp">Import file</button><button class="b" style="flex:1" data-act="chk" ${st.cur.img?"":"disabled"}>Check image</button></div>`+tabs("capture")},
+quality:()=>{const r=st.cur.r,fix=!r.drOk?"Retake: the image is too dark, too bright or out of focus.":!r.discOk?"Re-centre on the optic disc and keep the eyelid open, then retake.":"Image is suitable for both tasks.";
+ return steps(2)+`<div><div class="m">Step 2 of 3 · Check image</div><h1>Is this image good enough?</h1></div><div class="eye" style="width:230px;height:230px">${st.cur.img?`<img src="${st.cur.img}" alt="">`:""}</div>
+ <div class="c r"><div><b>DR assessment</b><div class="m">${r.drOk?"Macula and field visible":"Image not gradable"}</div></div>${pill(r.drOk?"pg":"pa",r.drOk?"Adequate":"Inadequate")}</div>
+ <div class="c r"><div><b>Optic disc</b><div class="m">${r.discOk?"Disc visible":"Disc not clearly visible"}</div></div>${pill(r.discOk?"pg":"pa",r.discOk?"Adequate":"Inadequate")}</div>
+ <div class="c"><b>Suggested fix</b><div class="m" style="margin-top:4px">${fix} A blank result is never reported as normal.</div></div>
+ <div class="demo">Demo: quality uses real brightness and focus checks. Disc adequacy is simulated.</div>
+ ${r.drOk&&r.discOk?`<button class="b" data-act="res">Continue</button>`:`<button class="b" data-go="capture">Retake image</button>${r.drOk?`<button class="b o" data-act="res">Continue with DR only</button>`:""}`}`+tabs("capture")},
+results:()=>{const r=st.cur.r,t=triage(r),p=st.pat.find(x=>x.id==st.sel);return steps(3)+`<div class="r"><div><div class="m">${p.n} · Right eye</div><h1>Screening result</h1></div>${pill(t[1],t[0])}</div><div class="demo">Demo data: simulated by a placeholder model, not a real screening result.</div>
+ <div class="c"><div class="r"><b>Diabetic retinopathy</b>${pill(r.grade>=2?"pa":"pg",r.grade>=2?"Referable":"Non-referable")}</div><div style="font-size:24px;font-weight:700;margin:6px 0">${GR[r.grade]} (grade ${r.grade})</div><div class="bar"><i style="width:${(r.grade+1)*20}%"></i></div><div class="m" style="margin-top:6px">Scale: none, mild, moderate, severe, proliferative</div></div>
+ <div class="c"><div class="r"><b>Glaucoma-suspect features</b>${r.discOk?pill(r.vcdr>=.65?"pa":"pg",r.vcdr>=.65?"Suspect":"None seen"):pill("pa","Not assessed")}</div><div style="font-size:24px;font-weight:700;margin:6px 0">${r.discOk?"vCDR "+r.vcdr:"Disc inadequate"}</div><div class="m">Needs clinical confirmation. This is not a glaucoma diagnosis.</div></div>
+ <div class="c"><div class="r"><b>Model confidence</b>${pill(r.conf>=.7?"pg":"pa",r.conf>=.7?"High":"Low")}</div><div class="bar"><i style="width:${r.conf*100}%"></i></div></div>
+ <div class="c" style="background:#4D3A0B;border-color:#8a6a1a"><b style="color:#FFD27A">Next step</b><div style="margin-top:4px">${t[2]}</div></div>
+ <div class="r"><button class="b o" style="flex:1" data-go="evidence">View evidence</button><button class="b" style="flex:1" data-act="rep">Create report</button></div><div class="m">Research prototype. Supports, does not replace, a clinician.</div>`},
+evidence:()=>{const r=st.cur.r,e=st.ev,o=(x,y,s,css)=>`<div class="ov" style="left:${x}%;top:${y}%;width:${s}%;height:${s}%;${css}"></div>`;
+ return`<div class="r"><h1>Visual evidence</h1>${pill("pg","Right eye")}</div><div class="eye" style="width:100%;aspect-ratio:1">${st.cur.img?`<img src="${st.cur.img}" alt="">`:""}${e=="heat"?r.hot.map((h,i)=>o(h[0]-10,h[1]-10,22,`background:radial-gradient(${i?"#ffb62ecc":"#ff3b3bcc"},transparent 70%)`)).join(""):""}${e=="disc"?o(r.disc[0]-9,r.disc[1]-9,18,"border:2px solid #2DD4BF")+o(r.disc[0]-5,r.disc[1]-5,10,"border:2px solid #7C9CFF"):""}${e=="les"?r.hot.map(h=>o(h[0]-3,h[1]-3,6,"border:2px solid #FFD27A")).join(""):""}</div>
+ <div class="r" style="justify-content:flex-start;flex-wrap:wrap">${[["heat","Heatmap"],["les","Lesions"],["disc","Disc and cup"]].map(x=>`<button class="b s ${e==x[0]?"":"o"}" data-act="ev" data-v="${x[0]}">${x[1]}</button>`).join("")}</div>
+ <div class="demo">Demo: overlays are placeholders until the real model is connected.</div><div class="c"><b>How to read this</b><div class="m" style="margin-top:4px">Warm areas show where the model looked. Teal and blue rings mark disc and cup. Heatmaps are an aid, not proof.</div></div>
+ <div class="c"><div class="m">Clinician review ${st.rev?"· "+st.rev:""}</div><div class="r" style="margin-top:8px"><button class="b" style="flex:1" data-act="rv" data-v="Agreed">Agree</button><button class="b o" style="flex:1" data-act="rv" data-v="Overridden">Override</button></div></div><button class="b o" data-go="results">Back to result</button>`},
+report:()=>{const r=st.cur.r,t=triage(r),p=st.pat.find(x=>x.id==st.sel),id="JS-"+new Date().toISOString().slice(0,10).replace(/-/g,"")+"-"+(st.scr.length);
+ return`<div class="r"><h1>Report preview</h1>${pill("pg","Draft")}</div><div class="paper" id="rep"><div class="r"><b style="font-size:17px">JichoScreen report</b><span style="font-size:12px">${new Date().toDateString().slice(4)}</span></div><div style="font-size:13px">${p.n} · ${p.s} · Right eye</div>${st.cur.img?`<div class="eye" style="width:110px;height:110px;align-self:flex-start"><img src="${st.cur.img}" alt=""></div>`:""}
+ <table><tr><td>Image quality</td><td><b>${r.drOk?"Adequate (DR)"+(r.discOk?" + disc":""):"Inadequate"}</b></td></tr><tr><td>DR</td><td><b>${r.drOk?GR[r.grade]+(r.grade>=2?", referable":""):"Not assessed"}</b></td></tr><tr><td>Optic disc</td><td><b>${r.discOk?(r.vcdr>=.65?"Suspect":"No suspect features")+", vCDR "+r.vcdr:"Not assessed"}</b></td></tr><tr><td>Triage</td><td><b>${t[0]}</b></td></tr><tr><td>Report ID</td><td><b>${id}</b></td></tr></table>
+ <div style="font-size:11px;color:#40606b">DEMO DATA. Research prototype. Not a diagnosis. A negative result does not exclude disease. Not validated in Kenya.</div></div>
+ <button class="b" data-act="pdf">Download PDF (print to PDF)</button><button class="b o" data-act="shr">Share report</button><button class="b o" data-act="fhir">Send to hospital system (FHIR)</button><button class="b o" data-go="home">Done</button>`+tabs("followup")},
+followup:()=>`<h1>Follow-up</h1><div class="seg">${["Pending","Attended","Missed"].map(x=>`<button class="${st.tab==x?"on":""}" data-act="tab" data-v="${x}">${x}</button>`).join("")}</div>${st.fu.filter(f=>f.state==st.tab).map(f=>`<div class="c"><div class="r"><b>${f.n}</b>${f.tag?pill(f.tag=="Overdue"?"pr":"pa",f.tag):""}</div><div class="m">${f.note}</div>${f.state=="Pending"?`<div class="r" style="margin-top:10px"><button class="b o s" style="flex:1" data-act="miss" data-v="${f.id}">Mark missed</button><button class="b s" style="flex:1" data-act="att" data-v="${f.id}">Mark attended</button></div>`:""}</div>`).join("")||`<div class="c m">Nothing here.</div>`}<div class="c m">Reminders are lists on this device. No messages are sent automatically.</div><button class="b o" data-go="report" ${st.cur.r?"":"disabled"}>Open latest report</button>`+tabs("followup"),
+settings:()=>`<h1>Settings</h1><div class="c"><div class="m">Language</div><div class="seg" style="margin-top:8px"><button class="on">English</button><button data-act="sw">Kiswahili</button></div></div><div class="c r"><div><b>Model version</b><div class="m">Placeholder model (demo)</div></div>${pill("pa","Mock")}</div><div class="c r"><div><b>Storage</b><div class="m">${st.scr.length} screenings on this device</div></div><button class="b o s" data-act="bk">Export backup</button></div><div class="c r"><div><b>Reset demo data</b><div class="m">Clears this device</div></div><button class="b o s" data-act="rst">Reset</button></div><div class="c"><b>About and intended use</b><div class="m" style="margin-top:4px">Research prototype. Supports, does not replace, a clinician. Does not diagnose glaucoma. Not validated in Kenya.</div></div>`+tabs("settings")};
+function render(){$("#app").innerHTML=V[route]();const q=$("#q");if(q)q.oninput=e=>{st.q=e.target.value;const p=e.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)};const s=$("#ps");if(s)s.onchange=e=>st.sel=+e.target.value}
+function go(r){route=r;render();scrollTo(0,0)}
+function img(file){if(!file)return;const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{const cv=document.createElement("canvas"),s=Math.min(1,640/Math.max(i.width,i.height));cv.width=i.width*s;cv.height=i.height*s;cv.getContext("2d").drawImage(i,0,0,cv.width,cv.height);st.cur={img:cv.toDataURL("image/jpeg",.85),m:null};
+ const q=quickMetrics(i);JichoAI.run(q).then(r=>{st.cur.m=r;render()});URL.revokeObjectURL(u)};i.src=u}
+const A={pin(v){if(v=="x")st.pin=st.pin.slice(0,-1);else st.pin+=v;if(st.pin.length==4){if(st.pin=="1234"){st.pin="";return go("home")}st.pin="";toast("Wrong PIN")}render()},
+ pick(v){st.sel=+v;go("capture")},cam(){$("#f1").click()},imp(){$("#f2").click()},
+ async chk(){const i=new Image();i.src=st.cur.img;await i.decode();const c=document.createElement("canvas");c.width=c.height=256;c.getContext("2d").drawImage(i,0,0,256,256);st.cur.r=await JichoAI.run(c);go("quality")},
+ res(){st.rev=null;go("results")},
+ rep(){const r=st.cur.r,t=triage(r);st.scr.push({t:t[0],pid:st.sel,at:Date.now()});W("js",st.scr);if(/Refer/.test(t[0])){const p=st.pat.find(x=>x.id==st.sel);st.fu.push({id:Date.now(),n:p.n,note:"New referral from screening · "+t[0],state:"Pending",tag:"Due soon"});W("jf",st.fu)}go("report")},
+ ev(v){st.ev=v;render()},rv(v){st.rev=v;render();toast("Clinician review recorded: "+v)},
+ pdf(){window.print()},shr(){const t="JichoScreen report (DEMO DATA)";navigator.share?navigator.share({title:t,text:t}).catch(()=>{}):toast("Sharing is not available on this device")},
+ fhir(){toast("Demo: the OpenMRS/FHIR connector is not built yet")},sw(){toast("Kiswahili is coming next")},
+ newp(){const n=prompt("Patient name");if(n){st.pat.push({id:Date.now(),n,s:"Registered locally",sy:0});W("jp",st.pat);render()}},
+ tab(v){st.tab=v;render()},att(v){st.fu.find(f=>f.id==v).state="Attended";W("jf",st.fu);render()},miss(v){st.fu.find(f=>f.id==v).state="Missed";W("jf",st.fu);render()},
+ bk(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({patients:st.pat,followups:st.fu,screenings:st.scr})],{type:"application/json"}));a.download="jichoscreen-backup.json";a.click()},
+ rst(){["jp","jf","js"].forEach(k=>localStorage.removeItem(k));location.reload()}};
+document.addEventListener("click",e=>{const g=e.target.closest("[data-go]");if(g)return go(g.dataset.go);const a=e.target.closest("[data-act]");if(a&&A[a.dataset.act])A[a.dataset.act](a.dataset.v)});
+$("#f1").onchange=e=>img(e.target.files[0]);$("#f2").onchange=e=>img(e.target.files[0]);
+if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+render();
+</script></body></html>
